@@ -764,6 +764,11 @@ function applyTournament(club, session, data, now, host) {
     const replacements = new Map(picks.map((pick, i) => [pick.playerId, picks[1 - i].playerId]));
     for (const team of teams) team.players = team.players.map(id => replacements.get(id) ?? id);
     tournament.rosterRevision = (tournament.rosterRevision ?? 0) + 1;
+    for (const match of tournament.matches) {
+      if (match.status === 'ready' && match.sides.some(id => teams.some(team => team.id === id))) {
+        match.legRevision = (match.legRevision ?? 0) + 1;
+      }
+    }
     for (const match of pending) for (const leg of match.legs) {
       if (!leg.teams.some(pair => pair.some(id => replacements.has(id)))) continue;
       leg.teams = leg.teams.map(pair => pair.map(id => replacements.get(id) ?? id));

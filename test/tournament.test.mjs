@@ -388,13 +388,19 @@ test('hosts can undo an unplayed lineup and reopen manual teams without losing a
   assert.equal(first.legs[0].started, true);
 });
 
-test('a player swap invalidates an open manual lineup editor', () => {
-  const { act, open, session } = fixture();
+test('a player swap invalidates open manual team and pairing forms', () => {
+  const { act, open, session, club } = fixture();
   open();
   const t = session.tournament, [a, b] = t.teams;
+  const match = clubView(club, now, true).sessions[0].tournament.matches[0];
+  const teams = match.sides.map(id => t.teams.find(team => team.id === id));
+  const pairs = teams.map(team => team.players.slice(0, 2));
   const teamAssignments = t.teams.map(team => [...team.players]);
-  act('tournamentSwapPlayers', { tournamentId: t.id, players: [a, b].map(team => ({ teamId: team.id, playerId: team.players[0] })) });
+  act('tournamentSwapPlayers', { tournamentId: t.id, players: [a, b].map(team => ({ teamId: team.id, playerId: team.players[2] })) });
   assert.throws(() => act('tournamentSetTeams', { tournamentId: t.id, rosterRevision: 0, teamAssignments }), /Susunan tim sudah berubah/);
+  const pairing = { tournamentId: t.id, matchId: match.id, pairs };
+  assert.throws(() => act('tournamentPairs', { ...pairing, matchRevision: match.matchRevision }), /Susunan laga sudah berubah/);
+  act('tournamentPairs', pairing);
 });
 
 test('host roles play a relay from 21–10 to 42–26 without taking regular courts', () => {
