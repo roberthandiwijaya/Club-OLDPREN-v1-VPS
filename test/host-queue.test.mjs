@@ -46,5 +46,8 @@ test('host can see and cancel a queued match on an idle court while fun games ar
     assert.ok(selections.every(([select]) => select.includes(' required>')));
     assert.deepEqual(selections.map(([, options]) => /<option value="([^"]+)"[^>]* selected>/.exec(options)?.[1]), ['d', undefined, 'g', 'f']);
     assert.match(selections[1][1], /^<option value="">Pilih pemain<\/option>/);
+    draft.pairs[0][1] = 'd';
+    const repeated = [...tournamentPage([session], [], true, draft).matchAll(/<select[^>]*name="pair0"[^>]*>(.*?)<\/select>/g)];
+    assert.doesNotMatch(repeated[1][1], / selected>/);
   });
 });

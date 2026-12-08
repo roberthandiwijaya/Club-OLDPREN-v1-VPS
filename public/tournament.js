@@ -143,7 +143,7 @@ function pairing(session, match, getTeam, draft) {
     '<div class="form-grid">' + match.sides.map((side, i) => {
       const team = getTeam(side);
       return '<fieldset class="tournament-fields"><legend>' + esc(team.name) + '</legend>' + [0, 1].map(slot => {
-        const selected = pairs ? pairs[i][slot] : team.players[slot];
+        const selected = pairs ? (slot === 1 && pairs[i][0] === pairs[i][1] ? '' : pairs[i][slot]) : team.players[slot];
         const options = '<option value="">Pilih pemain</option>' + team.players.map(id => {
           const player = tournament.playerStats?.[id];
           return playerOption(tournament, id, tournament.names[id] + ' · ' + (player?.tier ?? '?'), id === selected ? ' selected' : '');
