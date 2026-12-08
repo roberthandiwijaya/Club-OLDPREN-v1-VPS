@@ -279,7 +279,12 @@ export async function host() {
       }
       if (error.status === 409 && (payload.revision !== undefined || payload.tierRevision !== undefined || payload.matchRevision !== undefined ||
           ['tournamentSetCourts', 'tournamentSetTeams'].includes(payload.action))) {
-        data = await api(endpoint); dialog?.close(); render();
+        data = await api(endpoint); dialog?.close(); render(payload.pairs ? payload : undefined);
+        if (payload.pairs) {
+          const fixture = document.getElementById('fixture-' + payload.tournamentId + '-' + payload.matchId);
+          const form = fixture?.querySelector('[data-tournament-form="' + payload.action + '"]');
+          (form?.querySelector('select:invalid') ?? form?.querySelector('select'))?.focus();
+        }
         if (payload.action === 'tournamentSetTeams') {
           const form = root.querySelector('[data-tournament-form="tournamentSetTeams"]');
           if (form?.dataset.tournament === payload.tournamentId && Number(form.dataset.rosterRevision) === payload.rosterRevision) {
@@ -452,7 +457,7 @@ export async function host() {
       '<button class="button solid align-start">Simpan perubahan</button></form></div>';
   }
 
-  function render() {
+  function render(pairDraft) {
     if (!data) {
       layout('<div class="narrow">' + hero('Masuk', 'Host', '') +
         '<form id="login" class="panel stack">' + field('username', 'Username', 'required maxlength="40" autocomplete="username"') +
@@ -474,7 +479,7 @@ export async function host() {
       selectedAttendance.clear();
     }
     const openManagement = root.querySelector('[data-tournament-management][open]')?.dataset.tournamentManagement;
-    const content = selected === 'turnamen' ? tournamentPage(data.sessions, data.players, true) :
+    const content = selected === 'turnamen' ? tournamentPage(data.sessions, data.players, true, pairDraft) :
       selected === 'akun' ? accountPage() : selected === 'roster' ? roster() : selected === 'skor' ? scores() : sessionPage(session);
     layout(content, '<div class="host-nav">' + nav([...tabs, ['tierlist', 'Tierlist', '/?tab=tierlist']], selected) +
       '</div>', '/host', button('Keluar', 'type="button" id="logout"', 'button compact'));
