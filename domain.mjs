@@ -626,6 +626,11 @@ function startReleasedQueues(club, session, match, now) {
 }
 
 const tournamentMatchRevision = match => `${match.legRevision ?? 0}:${match.legs.map(leg => leg.revision).join(',')}`;
+const preparedRevision = tournament => tournament.matches.filter(match => match.legs.length)
+  .map(match => `${match.id}:${tournamentMatchRevision(match)}`).join(';');
+const hasTournamentPlay = match => Boolean(match.forfeit) || match.legs.some(leg =>
+  leg.started || leg.score || leg.status !== 'waiting');
+const canResetTournamentLineup = match => match.status === 'paired' && !hasTournamentPlay(match);
 
 function validateRelayFinish(start, score) {
   requireRule(start && score.every((points, side) => points >= start[side]), 'Skor akhir harus melanjutkan skor Ganda 1.');
@@ -667,11 +672,14 @@ function applyTournament(club, session, data, now, host) {
   if (['tournamentOpen', 'tournamentRedraw', 'tournamentSetTeams'].includes(action)) {
     const edit = action !== 'tournamentOpen';
     requireRule(edit ? session.tournament?.status === 'running' && session.tournament.id === data.tournamentId &&
-      !session.tournament.matches.some(match => match.legs.length) :
+      !session.tournament.matches.some(match => action === 'tournamentSetTeams' ? hasTournamentPlay(match) :
+        match.legs.length || match.forfeit) :
       !session.tournament || session.tournament.status === 'cancelled',
     edit ? 'Turnamen sudah berubah atau tim sudah dipakai untuk menyusun laga.' : 'Sesi ini sudah punya turnamen.', 409);
     requireRule(action !== 'tournamentSetTeams' || (session.tournament.rosterRevision ?? 0) === data.rosterRevision,
       'Susunan tim sudah berubah. Muat ulang lalu coba lagi.', 409);
+    requireRule(action !== 'tournamentSetTeams' || preparedRevision(session.tournament) === (data.preparedRevision ?? ''),
+      'Jadwal yang disiapkan sudah berubah. Cek kembali sebelum menyimpan tim.', 409);
     const format = edit ? session.tournament.format : data.format;
     const playerIds = edit ? session.tournament.teams.flatMap(team => team.players) : data.playerIds;
     const courts = edit ? session.tournament.courts : data.courts;
@@ -756,6 +764,11 @@ function applyTournament(club, session, data, now, host) {
     const replacements = new Map(picks.map((pick, i) => [pick.playerId, picks[1 - i].playerId]));
     for (const team of teams) team.players = team.players.map(id => replacements.get(id) ?? id);
     tournament.rosterRevision = (tournament.rosterRevision ?? 0) + 1;
+    for (const match of tournament.matches) {
+      if (match.status === 'ready' && match.sides.some(id => teams.some(team => team.id === id))) {
+        match.legRevision = (match.legRevision ?? 0) + 1;
+      }
+    }
     for (const match of pending) for (const leg of match.legs) {
       if (!leg.teams.some(pair => pair.some(id => replacements.has(id)))) continue;
       leg.teams = leg.teams.map(pair => pair.map(id => replacements.get(id) ?? id));
@@ -810,6 +823,14 @@ function applyTournament(club, session, data, now, host) {
     return;
   }
   requireRule(match && ['ready', 'paired', 'tied'].includes(match.status), 'Pertemuan belum siap atau sudah selesai.', 409);
+  if (action === 'tournamentUnprepare') {
+    requireRule(canResetTournamentLineup(match) && data.matchRevision === tournamentMatchRevision(match),
+      'Susunan laga sudah berubah atau pertandingan sudah dimulai.', 409);
+    match.legRevision = Math.max(match.legRevision ?? 0, ...match.legs.map(leg => leg.revision)) + 1;
+    match.legs = [];
+    match.status = 'ready';
+    return;
+  }
   if (action === 'tournamentForfeit') {
     requireRule(match.sides.includes(data.teamId) && !match.legs.some(leg => leg.status === 'active'),
       'Pilih tim yang menyerah dan hentikan laga yang masih berjalan.', 409);
@@ -818,6 +839,9 @@ function applyTournament(club, session, data, now, host) {
     for (const leg of match.legs) if (leg.status !== 'done') leg.status = 'cancelled';
     finishTournamentMatch(tournament, match, 1 - match.sides.indexOf(data.teamId));
     return;
+  }
+  if (['tournamentPrepare', 'tournamentPairs', 'tournamentTiebreak'].includes(action)) {
+    requireRule(data.matchRevision === tournamentMatchRevision(match), 'Susunan laga sudah berubah. Muat ulang lalu coba lagi.', 409);
   }
   const legWaiting = teams => ({ teams, status: 'waiting', court: null, score: null, revision: match.legRevision ?? 0 });
   if (action === 'tournamentPrepare') {
@@ -933,10 +957,11 @@ export function clubView(club, now, host = false) {
     })) : tournament.teams;
     return {
       ...tournament, teams,
+      ...(host ? { canEditTeams: !tournament.matches.some(hasTournamentPlay), preparedRevision: preparedRevision(tournament) } : {}),
       standings: tournament.groups?.map((_, i) => groupStandings(tournament, i)),
       matches: tournament.matches.map(match => ({ ...match,
         ...(tournament.scoring === 'relay' ? { totalScore: aggregate(tournament, match) } : {}),
-        ...(host ? { matchRevision: tournamentMatchRevision(match) } : {}),
+        ...(host ? { matchRevision: tournamentMatchRevision(match), canResetLineup: canResetTournamentLineup(match) } : {}),
         legs: match.legs.map(({ audit, finishOrder, ratingVersion, ...leg }) => host ? { ...leg, audit } : leg) })),
       playerStats: Object.fromEntries(tournament.teams.flatMap(team => team.players).map(id => {
         const { name, nickname, tier, wins, games, gender } = rosterById.get(id);

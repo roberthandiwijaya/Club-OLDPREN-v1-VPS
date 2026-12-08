@@ -30,4 +30,24 @@ test('host can see and cancel a queued match on an idle court while fun games ar
   assert.match(root.innerHTML, /<h3>Lapangan 2<\/h3>/);
   assert.match(root.innerHTML, /Antrean 1.*Dijeda.*Queued player.*cancelMatch.*Batalkan/);
   assert.doesNotMatch(root.innerHTML, /startMatch|data-edit-queue|data-move-queue|confirmReplacement|dismissReplacement|Susun laga/);
+
+  await t.test('pairing refresh keeps eligible picks and requires a replacement for an ineligible pick', async () => {
+    const { tournamentPage } = await import('../public/tournament.js');
+    const tournament = { id: 't', format: 'single', status: 'running', courts: [2],
+      teams: [{ id: 1, name: 'Tim A', players: ['a', 'b', 'c', 'd'] }, { id: 2, name: 'Tim B', players: ['e', 'f', 'g', 'h'] }],
+      names: Object.fromEntries(Array.from('abcdefgh', id => [id, id.toUpperCase()])),
+      matches: [{ id: 1, stage: 'Final', sides: [1, 2], sources: [{ team: 1 }, { team: 2 }], legs: [], status: 'ready', matchRevision: '2:' }],
+    };
+    const session = { id: 's', date: '2026-12-08', activeCourts: [1, 2], attendance: {}, matches: [], pastTournaments: [], tournament };
+    const draft = { action: 'tournamentPairs', tournamentId: 't', matchId: 1, pairs: [['d', 'old'], ['g', 'f']] };
+    const html = tournamentPage([session], [], true, draft);
+    const selections = [...html.matchAll(/<select[^>]*name="pair[01]"[^>]*>(.*?)<\/select>/g)];
+    assert.equal(selections.length, 4);
+    assert.ok(selections.every(([select]) => select.includes(' required>')));
+    assert.deepEqual(selections.map(([, options]) => /<option value="([^"]+)"[^>]* selected>/.exec(options)?.[1]), ['d', undefined, 'g', 'f']);
+    assert.match(selections[1][1], /^<option value="">Pilih pemain<\/option>/);
+    draft.pairs[0][1] = 'd';
+    const repeated = [...tournamentPage([session], [], true, draft).matchAll(/<select[^>]*name="pair0"[^>]*>(.*?)<\/select>/g)];
+    assert.doesNotMatch(repeated[1][1], / selected>/);
+  });
 });

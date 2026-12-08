@@ -1,5 +1,5 @@
 import { api, root, layout, nav, memberNav, hero, esc, page, dateText, dateShort, tiers, tierBadge, tierCaption, empty, teams, matchStatus, badge, scoreText, bindForm, feedback, popup, run, clipboard, field, button, genderIcon, genderLabels } from './ui.js?v=18';
-import { tournamentPage, bindTournament } from './tournament.js?v=31';
+import { tournamentPage, bindTournament } from './tournament.js?v=32';
 
 const endpoint = '/api/host';
 const tabs = [['sesi', 'Sesi Selasa'], ['turnamen', 'Turnamen'], ['skor', 'Skor'], ['roster', 'Roster'], ['akun', 'Akun']];
@@ -263,6 +263,7 @@ export async function host() {
       } else {
         const captions = { deleteMatch: 'Laga telah dihapus.', deleteScore: 'Skor dihapus dari Riwayat dan statistik pemain.', score: 'Skor resmi disimpan.', addPlayer: 'Pemain ditambahkan.', editPlayer: 'Pemain diperbarui.', editQueuedMatch: 'Susunan antrean diperbarui.', removeSignup: 'Nama dikeluarkan dari daftar.', rescheduleSession: 'Tanggal sesi diperbarui.', moveQueuedMatch: payload.start ? 'Laga dipindah dan dimulai.' : 'Antrean dipindah.', confirmReplacement: 'Permintaan dikonfirmasi. Laga ditahan.', dismissReplacement: 'Permintaan diabaikan.' };
         if (payload.action === 'tournamentSetCourts') feedback('Pembagian lapangan disimpan.');
+        if (payload.action === 'tournamentUnprepare') feedback('Susunan dibatalkan. Laga bisa disiapkan ulang.');
         if (payload.action === 'tournamentUnassign') feedback('Jadwal dibatalkan. Laga tetap ada di bagan.');
         if (payload.action === 'tournamentSwapPlayers') feedback('Pemain sudah ditukar.');
         if (payload.action === 'tournamentDeleteCancelled') feedback('Turnamen dibatalkan sudah dihapus dari riwayat.');
@@ -276,8 +277,24 @@ export async function host() {
         data = await api(endpoint); dialog?.close(); render();
         throw new Error(error.message + ' Buka Susun laga lagi untuk saran terbaru.');
       }
-      if (error.status === 409 && (payload.revision !== undefined || payload.tierRevision !== undefined || payload.action === 'tournamentSetCourts')) {
-        data = await api(endpoint); dialog?.close(); render();
+      if (error.status === 409 && (payload.revision !== undefined || payload.tierRevision !== undefined || payload.matchRevision !== undefined ||
+          ['tournamentSetCourts', 'tournamentSetTeams'].includes(payload.action))) {
+        data = await api(endpoint); dialog?.close(); render(payload.pairs ? payload : undefined);
+        if (payload.pairs) {
+          const fixture = document.getElementById('fixture-' + payload.tournamentId + '-' + payload.matchId);
+          const form = fixture?.querySelector('[data-tournament-form="' + payload.action + '"]');
+          (form?.querySelector('select:invalid') ?? form?.querySelector('select'))?.focus();
+        }
+        if (payload.action === 'tournamentSetTeams') {
+          const form = root.querySelector('[data-tournament-form="tournamentSetTeams"]');
+          if (form?.dataset.tournament === payload.tournamentId && Number(form.dataset.rosterRevision) === payload.rosterRevision) {
+            const teams = new Map(payload.teamAssignments.flatMap((team, i) => team.map(id => [id, String(i + 1)])));
+            const controls = [...form.querySelectorAll('[data-person-team]')];
+            for (const control of controls) control.value = teams.get(control.dataset.personTeam) ?? '';
+            controls[0]?.dispatchEvent(new Event('change'));
+            form.closest('details').open = true;
+          }
+        }
       }
       throw error;
     } finally { busy = false; }
@@ -440,7 +457,7 @@ export async function host() {
       '<button class="button solid align-start">Simpan perubahan</button></form></div>';
   }
 
-  function render() {
+  function render(pairDraft) {
     if (!data) {
       layout('<div class="narrow">' + hero('Masuk', 'Host', '') +
         '<form id="login" class="panel stack">' + field('username', 'Username', 'required maxlength="40" autocomplete="username"') +
@@ -462,7 +479,7 @@ export async function host() {
       selectedAttendance.clear();
     }
     const openManagement = root.querySelector('[data-tournament-management][open]')?.dataset.tournamentManagement;
-    const content = selected === 'turnamen' ? tournamentPage(data.sessions, data.players, true) :
+    const content = selected === 'turnamen' ? tournamentPage(data.sessions, data.players, true, pairDraft) :
       selected === 'akun' ? accountPage() : selected === 'roster' ? roster() : selected === 'skor' ? scores() : sessionPage(session);
     layout(content, '<div class="host-nav">' + nav([...tabs, ['tierlist', 'Tierlist', '/?tab=tierlist']], selected) +
       '</div>', '/host', button('Keluar', 'type="button" id="logout"', 'button compact'));
