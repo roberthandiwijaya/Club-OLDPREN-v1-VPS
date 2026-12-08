@@ -63,8 +63,12 @@ function fixture() {
   club.players = players;
   const playerIds = players.slice(0, -1).map(player => player.id);
   club.signups[date] = playerIds;
-  const act = (action, fields = {}, host = 'host-utama') =>
-    applyHost(club, { action, sessionId: club.sessions[0]?.id, ...fields }, now, host);
+  const act = (action, fields = {}, host = 'host-utama') => {
+    const sessionId = club.sessions[0]?.id;
+    const matchRevision = ['tournamentPrepare', 'tournamentPairs', 'tournamentTiebreak'].includes(action) ?
+      clubView(club, now, true).sessions[0].tournament?.matches.find(match => match.id === fields.matchId)?.matchRevision : undefined;
+    return applyHost(club, { action, sessionId, matchRevision, ...fields }, now, host);
+  };
   act('openSession', { date, courts: 4 });
   act('bulkAttendance', { status: 'ready', playerIds });
   const session = club.sessions[0];
@@ -342,23 +346,30 @@ test('hosts can undo an unplayed lineup and reopen manual teams without losing a
   const undo = (matchId = first.id) => act('tournamentUnprepare', { ...keys, matchId,
     matchRevision: hostTournament().matches.find(match => match.id === matchId).matchRevision });
 
+  const oldRevision = hostTournament().matches[0].matchRevision;
   act('tournamentPrepare', keys);
   act('tournamentAssign', { ...keys, revision: 0 });
   assert.equal(hostTournament().canEditTeams, true);
   assert.equal(hostTournament().matches[0].canResetLineup, true);
   const teamAssignments = t.teams.map(team => team.players);
   const edit = { tournamentId: t.id, rosterRevision: 0, teamAssignments };
-  assert.throws(() => act('tournamentSetTeams', edit), /Konfirmasi/);
+  assert.throws(() => act('tournamentSetTeams', edit), /Jadwal.*berubah/);
+  const preparedRevision = hostTournament().preparedRevision;
+  act('tournamentPrepare', { ...keys, matchId: second.id });
+  assert.throws(() => act('tournamentSetTeams', { ...edit, preparedRevision }), /Jadwal.*berubah/);
+  assert.equal(second.status, 'paired');
 
   act('tournamentUnassign', { ...keys, revision: 1 });
   assert.equal(first.legs[0].court, null);
   undo();
   assert.equal(first.status, 'ready');
   assert.deepEqual(first.legs, []);
+  assert.throws(() => act('tournamentPrepare', { ...keys, matchRevision: oldRevision }), /sudah berubah/);
+  assert.deepEqual(first.legs, []);
   act('tournamentPrepare', keys);
   assert.throws(() => act('tournamentStart', { ...keys, revision: 2 }), /sudah berubah/);
 
-  act('tournamentSetTeams', { ...edit, resetPrepared: true });
+  act('tournamentSetTeams', { ...edit, preparedRevision: hostTournament().preparedRevision });
   t = session.tournament;
   assert.ok(t.matches.every(match => match.legs.length === 0));
   [first, second] = t.matches.filter(match => match.status === 'ready');
@@ -369,7 +380,7 @@ test('hosts can undo an unplayed lineup and reopen manual teams without losing a
   assert.equal(hostTournament().canEditTeams, false);
   assert.equal(hostTournament().matches[0].canResetLineup, false);
   assert.throws(() => undo(), /sudah dimulai/);
-  assert.throws(() => act('tournamentSetTeams', { ...edit, tournamentId: t.id, resetPrepared: true }), /menyusun/);
+  assert.throws(() => act('tournamentSetTeams', { ...edit, tournamentId: t.id, preparedRevision: hostTournament().preparedRevision }), /menyusun/);
 
   act('tournamentPrepare', { ...keys, matchId: second.id });
   undo(second.id);
@@ -593,7 +604,7 @@ test('host bisa memilih susunan manual dan ukuran tim, lalu mengedit sebelum lag
   const common = { tournamentId: t.id, matchId: match.id };
   act('tournamentPrepare', common);
   assert.equal(match.legs.length, 1);
-  assert.throws(() => act('tournamentSetTeams', { ...common, rosterRevision: 0, teamAssignments: groups }), /menyusun/);
+  assert.throws(() => act('tournamentSetTeams', { ...common, rosterRevision: t.rosterRevision, teamAssignments: groups }), /Jadwal.*berubah/);
   act('tournamentStart', { ...common, legIndex: 0, revision: 0, court: 3 });
   act('tournamentScore', { ...common, legIndex: 0, revision: 1, score: [21, 19] });
   assert.equal(t.status, 'finished');

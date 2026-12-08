@@ -277,8 +277,19 @@ export async function host() {
         data = await api(endpoint); dialog?.close(); render();
         throw new Error(error.message + ' Buka Susun laga lagi untuk saran terbaru.');
       }
-      if (error.status === 409 && (payload.revision !== undefined || payload.tierRevision !== undefined || ['tournamentSetCourts', 'tournamentSetTeams', 'tournamentUnprepare'].includes(payload.action))) {
+      if (error.status === 409 && (payload.revision !== undefined || payload.tierRevision !== undefined || payload.matchRevision !== undefined ||
+          ['tournamentSetCourts', 'tournamentSetTeams'].includes(payload.action))) {
         data = await api(endpoint); dialog?.close(); render();
+        if (payload.action === 'tournamentSetTeams') {
+          const form = root.querySelector('[data-tournament-form="tournamentSetTeams"]');
+          if (form?.dataset.tournament === payload.tournamentId && Number(form.dataset.rosterRevision) === payload.rosterRevision) {
+            const teams = new Map(payload.teamAssignments.flatMap((team, i) => team.map(id => [id, String(i + 1)])));
+            const controls = [...form.querySelectorAll('[data-person-team]')];
+            for (const control of controls) control.value = teams.get(control.dataset.personTeam) ?? '';
+            controls[0]?.dispatchEvent(new Event('change'));
+            form.closest('details').open = true;
+          }
+        }
       }
       throw error;
     } finally { busy = false; }

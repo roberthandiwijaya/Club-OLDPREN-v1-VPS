@@ -72,8 +72,9 @@ function setup(session, roster) {
 
 const formStart = (session, match, action, leg, className = 'stack') => '<form class="' + className +
   '" data-tournament-form="' + action + '" data-session="' + esc(session.id) + '" data-tournament="' + esc(session.tournament.id) + '"' +
-  (action === 'tournamentSetTeams' ? ' data-roster-revision="' + (session.tournament.rosterRevision ?? 0) + '"' : '') +
-  (['tournamentForfeit', 'tournamentUnprepare'].includes(action) ? ' data-match-revision="' + esc(match.matchRevision) + '"' : '') +
+  (action === 'tournamentSetTeams' ? ' data-roster-revision="' + (session.tournament.rosterRevision ?? 0) +
+    '" data-prepared-revision="' + esc(session.tournament.preparedRevision) + '"' : '') +
+  (match?.matchRevision !== undefined ? ' data-match-revision="' + esc(match.matchRevision) + '"' : '') +
   (match ? ' data-match="' + match.id + '"' : '') + (leg === undefined ? '' :
   ' data-leg="' + leg + '" data-revision="' + match.legs[leg].revision + '"') + '>';
 
@@ -573,12 +574,11 @@ export function bindTournament(update, sessions = [], searchState, roster = []) 
         const resetPrepared = form.classList.contains('tournament-reset-prepared');
         if (resetPrepared && !confirm('Simpan tim baru dan lepas jadwal laga yang sudah disiapkan?')) return;
         payload.rosterRevision = Number(form.dataset.rosterRevision);
-        payload.resetPrepared = resetPrepared;
+        payload.preparedRevision = form.dataset.preparedRevision;
       }
-      if (action === 'tournamentUnprepare') {
-        if (!confirm('Batalkan susunan laga dan kosongkan jadwal lapangannya? Laga tetap ada di bagan.')) return;
-        payload.matchRevision = form.dataset.matchRevision;
-      }
+      if (action === 'tournamentUnprepare' &&
+          !confirm('Batalkan susunan laga dan kosongkan jadwal lapangannya? Laga tetap ada di bagan.')) return;
+      if (form.dataset.matchRevision !== undefined) payload.matchRevision = form.dataset.matchRevision;
       if (action === 'tournamentSetTeams' || payload.teamMode === 'manual') {
         const assigned = [...form.querySelectorAll('[data-person-team]:enabled')];
         const size = payload.teamSize ?? Number(form.querySelector('[data-team-editor]').dataset.teamEditor);
@@ -599,7 +599,6 @@ export function bindTournament(update, sessions = [], searchState, roster = []) 
         const pick = form.querySelector('[name="forfeitTeam"]').selectedOptions[0];
         if (!pick?.value || !confirm(pick.textContent + ' menyerah? Tim lawan akan menang dan skor yang tersimpan tetap ada.')) return;
         payload.teamId = Number(pick.value);
-        payload.matchRevision = form.dataset.matchRevision;
       }
       if (action === 'tournamentScore' || action === 'tournamentCorrectScore') {
         payload.score = [Number(fields.get('score0')), Number(fields.get('score1'))];
